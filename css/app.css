@@ -252,8 +252,7 @@ input[type=checkbox]{width:22px;height:22px;min-height:22px;accent-color:var(--g
 .msgbox textarea{background:#fff;color:#16223a;border:0;min-height:260px;font-size:15.5px;line-height:1.55;border-radius:var(--r)}
 
 /* ---------- modais ---------- */
-.modal-wrap{position:fixed;inset:0;z-index:100;background:#020814aa;display:grid;place-items:center;padding:20px;opacity:0;transition:opacity .2s ease}
-.modal-wrap.show{opacity:1}
+.modal-wrap{position:fixed;inset:0;z-index:100;background:#020814aa;display:grid;place-items:center;padding:20px}
 .modal{width:min(420px,100%);background:linear-gradient(180deg,#16305a,#0f2246);border:1px solid #c8a04e44;border-radius:22px;padding:20px;box-shadow:0 20px 60px #000a;transform:translateY(8px) scale(.98);transition:transform .2s ease}
 .modal-wrap.show .modal{transform:none}
 .modal h2{font-size:22px;margin-bottom:8px}
@@ -261,7 +260,7 @@ input[type=checkbox]{width:22px;height:22px;min-height:22px;accent-color:var(--g
 .modal-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .modal-actions .btn{white-space:normal;line-height:1.2}
 .sheet-wrap{place-items:end center;padding:0}
-.sheet{width:min(560px,100%);border-radius:22px 22px 0 0;padding:18px 16px calc(var(--safe-b) + 16px);transform:translateY(40px)}
+.sheet{width:min(560px,100%);border-radius:22px 22px 0 0;padding:18px 16px calc(var(--safe-b) + 16px);transform:translateY(12px)}
 .sheet-list{display:flex;flex-direction:column;margin-bottom:10px;max-height:60svh;overflow:auto}
 .sheet-item{display:flex;gap:12px;align-items:center;text-align:left;padding:14px 8px;border:0;border-bottom:1px solid var(--line);background:none;font-size:16px;min-height:52px}
 .sheet-item .ic{color:var(--gold-hi)}
@@ -275,8 +274,8 @@ input[type=checkbox]{width:22px;height:22px;min-height:22px;accent-color:var(--g
 .viewer .vslide p{color:#ddd;text-align:center;margin:10px 0 0;font-size:14px}
 .viewer .vbar{display:flex;gap:8px;padding:10px 12px calc(var(--safe-b) + 12px);justify-content:center;flex-wrap:wrap}
 .toasts{position:fixed;left:50%;translate:-50% 0;top:calc(var(--safe-t) + 62px);z-index:200;display:flex;flex-direction:column;gap:8px;width:min(440px,calc(100% - 24px));pointer-events:none}
-.toast{background:#f6f8fcf2;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--ink);border-left:4px solid var(--ok);border-radius:14px;padding:12px 14px;font-weight:500;font-size:14.5px;box-shadow:0 12px 32px #0009;opacity:0;transform:translateY(-10px) scale(.98);transition:opacity .22s ease,transform .28s cubic-bezier(.2,.8,.2,1)}
-.toast.show{opacity:1;transform:none}
+.toast{background:#f6f8fcf2;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--ink);border-left:4px solid var(--ok);border-radius:14px;padding:12px 14px;font-weight:500;font-size:14.5px;box-shadow:0 12px 32px #0009;transform:translateY(-6px);transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+.toast.show{transform:none}
 .toast.error{border-left-color:var(--bad)}
 .toast.warn{border-left-color:var(--warn)}
 
@@ -332,7 +331,8 @@ table.t .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums
 
 /* ---------- acabamento moderno ---------- */
 .view-root{animation:enter .22s cubic-bezier(.2,.8,.2,1)}
-@keyframes enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* só desliza: o conteúdo nunca fica invisível, mesmo se o celular travar a animação */
+@keyframes enter{from{transform:translateY(6px)}to{transform:none}}
 .tabbar a{position:relative;transition:color .2s ease}
 .tabbar a::before{content:"";position:absolute;top:3px;left:50%;width:46px;height:30px;translate:-50% 0;border-radius:12px;background:#c8a04e24;opacity:0;transform:scale(.6);transition:opacity .2s ease,transform .25s cubic-bezier(.2,.8,.2,1)}
 .tabbar a.on::before{opacity:1;transform:none}
