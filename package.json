@@ -6,7 +6,7 @@
   "description": "App de gestão da Bruno Alves Pinturas (PWA offline).",
   "scripts": {
     "start": "python3 -m http.server 8080",
-    "test": "node --test tests/calc.test.mjs",
+    "test": "node --test tests/calc.test.mjs tests/sw.test.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:stress": "node tests/stress.mjs"
   }

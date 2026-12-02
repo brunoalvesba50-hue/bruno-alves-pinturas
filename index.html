@@ -84,5 +84,24 @@
 <script src="vendor/jspdf.umd.min.js" defer></script>
 <script src="vendor/jspdf.plugin.autotable.min.js" defer></script>
 <script type="module" src="js/app.js"></script>
+<script>
+/* Socorro: se o app não abrir em 10 segundos, oferece reparar (limpa só o cache; os dados ficam). */
+setTimeout(function () {
+  if (window.__bapBooted) return;
+  var v = document.getElementById('view');
+  if (!v || !v.querySelector('.boot')) return;
+  v.innerHTML = '<div class="boot"><img src="assets/logo-512.png" alt="" width="96" height="96">' +
+    '<p>O app está demorando para abrir.</p>' +
+    '<button type="button" class="btn" id="bapRepair">Reparar e abrir</button>' +
+    '<p class="muted small">Seus clientes, orçamentos e obras continuam guardados.</p></div>';
+  document.getElementById('bapRepair').onclick = function () {
+    this.disabled = true; this.textContent = 'Reparando…';
+    var jobs = [];
+    if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.map(function (n) { return caches.delete(n); })); }));
+    if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+    Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+  };
+}, 10000);
+</script>
 </body>
 </html>

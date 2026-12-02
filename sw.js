@@ -1,6 +1,6 @@
 // Cache do aplicativo para funcionar sem internet.
 // Ao publicar uma nova versão, aumente VERSION.
-const VERSION = 'bap-v8';
+const VERSION = 'bap-v9';
 const ASSETS = [
   './',
   "./assets/apple-touch-icon.png",
@@ -43,28 +43,27 @@ const ASSETS = [
   "./vendor/jspdf.umd.min.js",
 ];
 
+// Baixa TODOS os arquivos da versão direto do servidor (sem o cache do navegador).
+// A versão nova só entra quando todos chegaram: nunca mistura arquivo novo com antigo.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION)
+    .then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
-// Primeiro o cache (rápido e offline); atualiza em segundo plano quando houver internet.
+// Usa só os arquivos desta versão (rápido e offline). Arquivos não guardados vêm da internet.
+// As atualizações chegam inteiras, por um sw.js novo (aumente VERSION ao publicar).
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(caches.open(VERSION).then(async cache => {
-    const cached = await cache.match(req, { ignoreSearch: true });
-    const network = fetch(req).then(res => {
-      if (res && res.ok) cache.put(req, res.clone());
-      return res;
-    }).catch(() => null);
-    if (cached) { e.waitUntil(network); return cached; }
-    const res = await network;
-    if (res) return res;
-    if (req.mode === 'navigate') return (await cache.match('./index.html')) || Response.error();
-    return Response.error();
+    const cached = await cache.match(req, { ignoreSearch: true })
+      || (req.mode === 'navigate' ? await cache.match('./index.html') : null);
+    if (cached) return cached;
+    try { return await fetch(req); } catch { return Response.error(); }
   }));
 });

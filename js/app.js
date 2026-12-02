@@ -186,8 +186,12 @@ async function boot() {
       if (!hadController) { hadController = true; return; } // primeira instalação
       showUpdateBar();
     });
-    navigator.serviceWorker.register('sw.js').catch(() => { /* app funciona sem cache offline */ });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      // procura versão nova sempre que o app volta para a tela
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => { /* app funciona sem cache offline */ });
   }
-  render();
+  await render();
+  window.__bapBooted = true;
 }
 boot();
