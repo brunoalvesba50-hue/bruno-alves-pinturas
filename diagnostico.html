@@ -58,8 +58,9 @@
   };
   document.getElementById('repair').onclick = async function () {
     this.disabled = true; this.textContent = 'Reparando…';
-    try { (await caches.keys()).forEach(function (k) { caches.delete(k); }); } catch (e) {}
-    try { (await navigator.serviceWorker.getRegistrations()).forEach(function (r) { r.unregister(); }); } catch (e) {}
+    var base = location.href.replace(/[^/]*([?#].*)?$/, '');
+    try { (await caches.keys()).filter(function (k) { return k.indexOf('bap-') === 0; }).forEach(function (k) { caches.delete(k); }); } catch (e) {}
+    try { (await navigator.serviceWorker.getRegistrations()).filter(function (r) { return r.scope === base; }).forEach(function (r) { r.unregister(); }); } catch (e) {}
     setTimeout(function () { location.href = './?r=' + Date.now(); }, 800);
   };
 })();

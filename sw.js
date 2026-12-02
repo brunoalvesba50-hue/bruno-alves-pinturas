@@ -1,6 +1,6 @@
 // Cache do aplicativo para funcionar sem internet.
 // Ao publicar uma nova versão, aumente VERSION.
-const VERSION = 'bap-v13';
+const VERSION = 'bap-v14';
 const ASSETS = [
   './',
   "./assets/apple-touch-icon.png",
@@ -52,7 +52,7 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('bap-') && k !== VERSION) /* só deste app */.map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // Usa só os arquivos desta versão (rápido e offline). Arquivos não guardados vêm da internet.

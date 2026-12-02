@@ -115,8 +115,10 @@ setTimeout(function () {
   document.getElementById('bapRepair').onclick = function () {
     this.disabled = true; this.textContent = 'Reparando…';
     var jobs = [];
-    if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.map(function (n) { return caches.delete(n); })); }));
-    if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+    /* só o que é deste app: outros apps no mesmo endereço github.io ficam intactos */
+    var base = location.href.replace(/[^/]*([?#].*)?$/, '');
+    if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n.indexOf('bap-') === 0; }).map(function (n) { return caches.delete(n); })); }));
+    if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.filter(function (x) { return x.scope === base; }).map(function (x) { return x.unregister(); })); }));
     Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
   };
 }, 10000);
