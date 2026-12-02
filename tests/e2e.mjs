@@ -272,6 +272,35 @@ try {
     if (!txt.includes('R$ 301,53') || !txt.includes('R$ 703,57')) throw new Error('Saldo errado: ' + txt);
   });
 
+  await step('Pagamento parcial vai para Recebidos com obra e orçamento de origem', async () => {
+    // segundo pagamento com data de outro mês (como quando o cliente pagou antes)
+    await go('#/financeiro?ver=receber&mes=todos');
+    await page.waitForSelector('.item.recv');
+    if (!(await page.textContent('.item.recv')).includes('Orçamento nº 0001')) throw new Error('Contas a receber sem a origem');
+    await page.locator('.item.recv a.btn', { hasText: 'Pagamento' }).click();
+    await page.waitForSelector('#f-amount');
+    if (!(await page.textContent('#balInfo')).includes('Orçamento nº 0001')) throw new Error('Formulário sem a origem');
+    await fill('#f-amount', '100');
+    await fill('#f-date', '2026-11-20');
+    await page.click('button[type=submit]');
+    await page.waitForSelector('#checklist');
+    await go('#/financeiro?ver=entradas&mes=2026-12');
+    await page.waitForSelector('#topTitle:has-text("Recebidos")');
+    const dez = await page.textContent('.view-root');
+    if (!dez.includes('R$ 301,53') || !dez.includes('Orçamento nº 0001') || !dez.includes('Marta Souza Teste')) throw new Error('Recebidos sem o pagamento ou sem a origem');
+    if (!dez.includes('há 1 em outros meses') && (await page.locator('.list .item').count()) !== 1) throw new Error('Contagem do mês errada');
+    await page.locator('.chips .chip', { hasText: 'Todo o período' }).click();
+    await page.waitForTimeout(250);
+    if (await page.locator('.list .item').count() !== 2) throw new Error('Todo o período deveria mostrar os 2 pagamentos');
+    await shot(page, '09b-recebidos');
+    // apaga o pagamento extra para os números seguintes do teste
+    await page.locator('.list .item', { hasText: '100,00' }).click();
+    await page.waitForSelector('#del');
+    await page.click('#del');
+    await page.click('.modal [data-r="1"]');
+    await page.waitForSelector('.fin-hero');
+  });
+
   await step('Lança despesa', async () => {
     await go('#/financeiro/novo?tipo=out');
     await fill('#f-amount', '80');

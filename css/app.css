@@ -528,3 +528,8 @@ input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px #c8a04e2e}
 .kcard .kt b.money{font-size:clamp(16px,5vw,22px);overflow-wrap:normal}
 .ftile b{overflow-wrap:normal}
 @media (max-width:420px){.kcard .kic{width:36px;height:36px}.kcard .kic .ic{width:28px;height:28px}.kcard{gap:9px;padding:12px 10px}}
+
+.item .s.origin{display:flex;align-items:center;gap:5px;color:#2a5fb8;font-weight:500}
+.item .s.origin .ic{width:14px;height:14px;flex:0 0 auto}
+.item.recv{align-items:flex-start}
+.item.recv .r .btn{margin-top:4px;min-height:36px;padding:6px 10px;font-size:13px}

@@ -11,6 +11,8 @@ const catLabel = k => [...IN_CATS, ...OUT_CATS].find(c => c[0] === k)?.[1] || k 
 export async function view({ query }) {
   const { jobs, movements, clients, quotes } = await loadAll();
   const byId = Object.fromEntries(clients.map(c => [c.id, c]));
+  const jobById = Object.fromEntries(jobs.map(j => [j.id, j]));
+  const quoteById = Object.fromEntries(quotes.map(q => [q.id, q]));
   const period = query.mes === 'todos' ? null : (query.mes || monthKey(today()));
   const mesQ = `mes=${period || 'todos'}`;
   const sum = financeSummary(jobs, movements, period, quotes);
@@ -18,9 +20,22 @@ export async function view({ query }) {
   const pLabel = period ? (period === monthKey(today()) ? 'Este mês' : monthLabel(period, true)) : 'Todo o período';
   const monthOpts = lastMonths(12).reverse();
 
-  const mvRow = m => `<a class="item" href="#/financeiro/${m.id}">
-      <span class="main"><span class="t">${esc(m.description || catLabel(m.category))}</span><span class="s">${dateBR(m.date)} · ${esc(catLabel(m.category))}${m.method ? ' · ' + esc(m.method) : ''}${m.clientId && byId[m.clientId] ? ' · ' + esc(byId[m.clientId].name) : ''}</span></span>
+  /** De onde veio o lançamento: cliente, obra e orçamento. */
+  const origin = m => {
+    const j = jobById[m.jobId];
+    const q = quoteById[m.quoteId || j?.quoteId];
+    const c = byId[m.clientId || j?.clientId];
+    return { c, j, q };
+  };
+  const mvRow = m => {
+    const { c, j, q } = origin(m);
+    const src = [j ? `Obra: ${j.services || 'obra'}` : '', q ? `Orçamento nº ${String(q.number).padStart(4, '0')}` : ''].filter(Boolean).join(' · ');
+    return `<a class="item" href="#/financeiro/${m.id}">
+      <span class="main"><span class="t">${esc(c ? c.name : (m.description || catLabel(m.category)))}</span>
+        <span class="s">${dateBR(m.date)} · ${esc(catLabel(m.category))}${m.method ? ' · ' + esc(m.method) : ''}${c && m.description ? ' · ' + esc(m.description) : ''}</span>
+        ${src ? `<span class="s origin">${icon(j ? 'roller' : 'doc')}${esc(src)}</span>` : (m.type === 'in' ? '<span class="s origin muted">Sem obra vinculada</span>' : '')}</span>
       <span class="r"><b class="num" style="color:${m.type === 'in' ? '#167a4e' : '#b03a28'}">${m.type === 'in' ? '+' : '−'} ${money(m.amount)}</b></span></a>`;
+  };
   const inPeriod = m => !period || (m.date || '').startsWith(period);
   const sortMv = arr => arr.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
 
@@ -29,17 +44,32 @@ export async function view({ query }) {
     let title = '', body = '';
     if (ver === 'entradas' || ver === 'despesas') {
       const type = ver === 'entradas' ? 'in' : 'out';
-      const mv = sortMv(movements.filter(m => m.type === type && inPeriod(m)));
+      const allOfType = movements.filter(m => m.type === type);
+      const mv = sortMv(allOfType.filter(inPeriod));
       const total = mv.reduce((t, m) => t + (Number(m.amount) || 0), 0);
-      title = ver === 'entradas' ? 'Entradas' : 'Despesas';
-      body = `<div class="card"><div class="row"><span>${pLabel} · ${mv.length} lançamento(s)</span><span class="${type === 'in' ? 'pos' : 'neg'}"><b>${money(total)}</b></span></div></div>
+      const thisMonth = monthKey(today());
+      title = ver === 'entradas' ? 'Recebidos' : 'Despesas';
+      const chip = (val, label) => `<a class="chip ${(period || 'todos') === val ? 'on' : ''}" href="#/financeiro?ver=${ver}&mes=${val}" style="text-decoration:none">${label}</a>`;
+      body = `<div class="chips">${chip(thisMonth, 'Este mês')}${period && period !== thisMonth ? chip(period, monthLabel(period, true)) : ''}${chip('todos', 'Todo o período')}</div>
+        <div class="card"><div class="row"><span>${pLabel} · ${mv.length} ${type === 'in' ? 'recebimento(s)' : 'despesa(s)'}</span><span class="${type === 'in' ? 'pos' : 'neg'}"><b>${money(total)}</b></span></div></div>
+        ${!mv.length && allOfType.length && period ? `<div class="note">Nenhum lançamento em ${esc(pLabel.toLowerCase())}, mas há ${allOfType.length} em outros meses. <a class="goldtxt" href="#/financeiro?ver=${ver}&mes=todos">Ver todo o período</a></div>` : ''}
         <a class="btn ${type === 'in' ? 'primary' : 'secondary'} block" href="#/financeiro/novo?tipo=${type}">${icon('plus')} ${type === 'in' ? 'Registrar recebimento' : 'Lançar despesa'}</a>
         <div class="list">${mv.length ? mv.map(mvRow).join('') : empty('wallet', 'Nada neste período', type === 'in' ? 'Registre os pagamentos que você receber.' : 'Lance deslocamentos, ferramentas e outras despesas.')}</div>`;
     } else if (ver === 'receber') {
       const rec = jobs.filter(j => CONTRACTED.has(j.status)).map(j => ({ j, ...jobBalance(j, movements) })).filter(x => x.balance > 0).sort((a, b) => b.balance - a.balance);
       title = 'Contas a receber';
       body = `<div class="card"><div class="row"><span>Total a receber (todas as obras)</span><span class="goldtxt"><b>${money(sum.receivable)}</b></span></div></div>
-        <div class="list">${rec.length ? rec.map(x => `<a class="item" href="#/obras/${x.j.id}"><span class="main"><span class="t">${esc(byId[x.j.clientId]?.name || 'Cliente')}</span><span class="s">Obra ${money(x.value)} · recebido ${money(x.received)}</span></span><span class="r"><b class="num" style="color:#94600a">${money(x.balance)}</b><small class="muted">falta</small></span></a>`).join('') : empty('checkc', 'Nada a receber', 'Todas as obras contratadas estão pagas.')}</div>`;
+        <div class="list">${rec.length ? rec.map(x => {
+          const q = quoteById[x.j.quoteId];
+          return `<div class="item recv">
+            <a class="main" href="#/obras/${x.j.id}" style="text-decoration:none;color:inherit"><span class="t">${esc(byId[x.j.clientId]?.name || 'Cliente')}</span>
+              <span class="s">Obra ${money(x.value)} · recebido ${money(x.received)}</span>
+              <span class="s origin">${icon('roller')}${esc(x.j.services || 'Obra')}${q ? ` · Orçamento nº ${String(q.number).padStart(4, '0')}` : ''}</span></a>
+            <span class="r"><b class="num" style="color:#94600a">${money(x.balance)}</b><small class="muted">falta</small>
+              <a class="btn primary sm" href="#/financeiro/novo?tipo=in&obra=${x.j.id}">${icon('plus')} Pagamento</a></span>
+          </div>`;
+        }).join('') : empty('checkc', 'Nada a receber', 'Todas as obras contratadas estão pagas.')}</div>
+        <p class="muted small" style="margin:0">Cada pagamento lançado aqui entra em Recebidos no Financeiro, com a obra e o orçamento de origem.</p>`;
     } else {
       const series = monthlySeries(jobs, movements, lastMonths(12), quotes);
       const maxV = Math.max(1, ...series.flatMap(m => [m.contracted, m.received, m.expenses]));
@@ -75,7 +105,7 @@ export async function view({ query }) {
       <a class="btn secondary" href="#/financeiro/novo?tipo=out">${icon('plus')} Despesa</a>
     </div>
     <div class="navlist">
-      <a href="#/financeiro?ver=entradas&${mesQ}">${icon('trend')}<span>Entradas</span>${icon('chev', 'chev')}</a>
+      <a href="#/financeiro?ver=entradas&${mesQ}">${icon('trend')}<span>Recebidos</span>${icon('chev', 'chev')}</a>
       <a href="#/financeiro?ver=despesas&${mesQ}">${icon('wallet')}<span>Despesas</span>${icon('chev', 'chev')}</a>
       <a href="#/financeiro?ver=receber&${mesQ}">${icon('doc')}<span>Contas a receber</span>${icon('chev', 'chev')}</a>
       <a href="#/financeiro?ver=mensal&${mesQ}">${icon('chart')}<span>Relatório mensal</span>${icon('chev', 'chev')}</a>
@@ -96,11 +126,16 @@ export async function formView({ params, query, go, setDirty }) {
   const isEdit = !!params.id;
   const m = isEdit ? await get('movements', params.id) : { type: query.tipo === 'out' ? 'out' : 'in', category: '', amount: '', date: today(), jobId: query.obra || '', clientId: query.cliente || '', description: '', method: '' };
   if (isEdit && !m) return { title: 'Lançamento', html: `<div class="page">${empty('wallet', 'Lançamento não encontrado', '')}</div>`, back: '#/financeiro' };
-  const [jobs, clients, movements] = await Promise.all([list('jobs'), list('clients'), list('movements')]);
+  const [jobs, clients, movements, quotes] = await Promise.all([list('jobs'), list('clients'), list('movements'), list('quotes')]);
   const byId = Object.fromEntries(clients.map(c => [c.id, c]));
   const jobOpts = jobs.filter(j => j.status !== 'cancelado' || j.id === m.jobId).sort((a, b) => (byId[a.clientId]?.name || '').localeCompare(byId[b.clientId]?.name || '', 'pt-BR'));
   const isIn = m.type === 'in';
-  if (!m.category) m.category = isIn ? 'pagamento' : 'outras';
+  // tipo sugerido: entrada (nada recebido ainda), parcela (já recebeu parte) ou pagamento final
+  const autoCat = !m.category;
+  if (!m.category) {
+    const pj = jobs.find(x => x.id === m.jobId);
+    m.category = !isIn ? 'outras' : pj ? (jobBalance(pj, movements).received > 0 ? 'parcela' : 'entrada') : 'pagamento';
+  }
 
   const html = `<div class="page"><form id="f" novalidate>
     <div class="seg" style="width:100%"><button type="button" data-type="in" class="${isIn ? 'on' : ''}">Recebimento</button><button type="button" data-type="out" class="${!isIn ? 'on' : ''}">Despesa</button></div>
@@ -137,10 +172,12 @@ export async function formView({ params, query, go, setDirty }) {
         if (!j || type !== 'in') { info.hidden = true; return; }
         const b = jobBalance(j, movements.filter(x => x.id !== m.id));
         info.hidden = false;
-        info.innerHTML = `Obra de <b>${money(b.value)}</b> · já recebido ${money(b.received)} · falta <b>${money(b.balance)}</b>`;
+        const q = quotes.find(x => x.id === j.quoteId);
+        info.innerHTML = `<b>${esc(byId[j.clientId]?.name || 'Cliente')}</b> · ${esc(j.services || 'Obra')}${q ? ` · Orçamento nº ${String(q.number).padStart(4, '0')}` : ''}<br>Obra de <b>${money(b.value)}</b> · já recebido ${money(b.received)} · falta <b>${money(b.balance)}</b><br><a class="goldtxt" href="#/obras/${j.id}">Abrir a obra</a>`;
       };
       drawCat(); drawBal();
-      f.addEventListener('input', () => setDirty(true));
+      let catTouched = false;
+      f.addEventListener('input', e => { setDirty(true); if (e.target.name === 'category') catTouched = true; });
       f.jobId.addEventListener('change', drawBal);
       root.querySelectorAll('[data-type]').forEach(b => b.addEventListener('click', () => {
         type = b.dataset.type;
@@ -152,6 +189,13 @@ export async function formView({ params, query, go, setDirty }) {
         clearErrors(f);
         const d = formData(f);
         const amount = parseNum(d.amount);
+        if (autoCat && type === 'in' && d.jobId && !catTouched) {
+          const jj = jobs.find(x => x.id === d.jobId);
+          if (jj) {
+            const bb = jobBalance(jj, movements.filter(x => x.id !== m.id));
+            d.category = amount >= bb.balance - 0.009 ? 'pagamento' : (bb.received > 0 ? 'parcela' : 'entrada');
+          }
+        }
         if (!(amount > 0)) return setError(f, 'amount', 'Informe um valor maior que zero.');
         if (!d.date) return setError(f, 'date', 'Informe a data.');
         const j = jobs.find(x => x.id === d.jobId);
@@ -161,10 +205,11 @@ export async function formView({ params, query, go, setDirty }) {
         }
         const clientId = j?.clientId || (d.jobId ? '' : m.clientId) || '';
         const desc = d.description || catLabel(d.category);
-        await save('movements', { ...m, ...d, type, amount, clientId },
+        const quoteId = type === 'in' ? (j?.quoteId || '') : (m.quoteId || '');
+        await save('movements', { ...m, ...d, type, amount, clientId, quoteId },
           `${type === 'in' ? 'Recebido' : 'Despesa'} ${money(amount)}${clientId && byId[clientId] ? ' · ' + byId[clientId].name : ''} (${desc})`);
         setDirty(false);
-        toast(type === 'in' ? 'Recebimento registrado' : 'Despesa lançada');
+        toast(type === 'in' ? 'Recebimento registrado: já está em Recebidos no Financeiro' : 'Despesa lançada');
         if (type === 'in' && j) {
           const b = jobBalance(j, [...movements.filter(x => x.id !== m.id), { type: 'in', jobId: j.id, amount }]);
           if (b.balance <= 0 && j.status !== 'recebido' && await confirmDialog({ title: 'Obra quitada', message: 'Esta obra foi totalmente paga. Mudar o status para "Recebido"?', confirmText: 'Mudar status', cancelText: 'Não' })) {

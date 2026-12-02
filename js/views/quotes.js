@@ -635,7 +635,7 @@ export async function detailView({ params, go }) {
     <div class="card">
       <h3>Status</h3>
       <div class="statusgrid">${QUOTE_STATUS.map(s => `<button class="chip ${q.status === s.key ? 'on' : ''}" data-status="${s.key}">${s.label}</button>`).join('')}</div>
-      ${q.status === 'aprovado' ? (job ? `<a class="btn secondary block" style="margin-top:12px" href="#/obras/${job.id}">${icon('roller')} Ver obra criada</a>` : `<button class="btn primary block" style="margin-top:12px" data-a="job">${icon('roller')} Criar obra a partir deste orçamento</button>`) : ''}
+      ${q.status === 'aprovado' ? (job ? `<div class="btns" style="margin-top:12px"><a class="btn secondary" href="#/obras/${job.id}">${icon('roller')} Ver obra</a><a class="btn primary" href="#/financeiro/novo?tipo=in&obra=${job.id}">${icon('cash')} Registrar pagamento</a></div>` : `<button class="btn primary block" style="margin-top:12px" data-a="job">${icon('roller')} Criar obra a partir deste orçamento</button>`) : ''}
     </div>
 
     ${stagesCard(q)}

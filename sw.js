@@ -1,6 +1,6 @@
 // Cache do aplicativo para funcionar sem internet.
 // Ao publicar uma nova versão, aumente VERSION.
-const VERSION = 'bap-v7';
+const VERSION = 'bap-v8';
 const ASSETS = [
   './',
   "./assets/apple-touch-icon.png",
