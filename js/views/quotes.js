@@ -1,5 +1,5 @@
 import { list, get, save, remove, getSettings, nextQuoteNumber, newQuote, loadAll, log, newJob } from '../store.js';
-import { quoteTotals, roomTotals, measurementsTotal, surfaceArea, itemTotal, cardOptions, jobBalance, UNITS, QUOTE_STATUS, quoteStatus } from '../calc.js';
+import { quoteTotals, quoteProgress, roomTotals, measurementsTotal, measurementsValue, surfaceArea, itemTotal, cardOptions, jobBalance, UNITS, QUOTE_STATUS, quoteStatus } from '../calc.js';
 import { esc, money, num, area, parseNum, toInput, dateBR, addDays, uid, normalize, today, waNumber } from '../format.js';
 import { icon, empty, pill, confirmDialog, toast, downloadBlob, openExternal, shareNow, canShareFiles, copyText, pdfViewer } from '../ui.js';
 import { TEMPLATES, fillTemplate, messageData } from '../messages.js';
@@ -116,7 +116,18 @@ export async function editorView({ params, query, go, setDirty }) {
       const refresh = () => {
         const t = quoteTotals(q);
         root.querySelector('#sumVal').textContent = step === 1 ? area(measurementsTotal(q.rooms)) : money(t.final);
-        root.querySelector('#sumArea').textContent = step === 1 ? 'Total medido' : `Total · ${area(t.totalArea)}`;
+        const mPrice = Number(q.m2Price) > 0 ? Number(q.m2Price) : 0;
+        const mValue = measurementsValue(q.rooms, mPrice);
+        root.querySelector('#sumArea').textContent = step === 1 ? (mPrice ? `Total medido · ${money(mValue)}` : 'Total medido') : `Total · ${area(t.totalArea)}`;
+        const mv = body.querySelector('[data-out="mvalue"]');
+        if (mv) mv.innerHTML = mPrice
+          ? `<span>${area(measurementsTotal(q.rooms))} × ${money(mPrice)}</span><b class="bigvalue">${money(mValue)}</b>`
+          : '<span class="muted small">Digite o valor por m² para ver quanto fica.</span>';
+        (q.rooms || []).forEach((r, i) => {
+          const o = body.querySelector(`[data-out="rval-${i}"]`);
+          if (o) o.textContent = mPrice ? money(roomTotals(r).total * mPrice) : area(roomTotals(r).total);
+          const n = body.querySelector(`[data-out="rname-${i}"]`); if (n) n.textContent = r.name || `Ambiente ${i + 1}`;
+        });
         (q.rooms || []).forEach((r, i) => {
           const rt = roomTotals(r);
           const out = body.querySelector(`[data-out="room-${i}"]`);
@@ -213,6 +224,8 @@ export async function editorView({ params, query, go, setDirty }) {
         } else if (el.dataset.k === 'workAddress.sameAsClient') {
           if (el.checked) fillAddressFromClient(q, clients);
           draw();
+        } else if (el.dataset.item !== undefined && el.dataset.f === 'unit') {
+          draw(); autosave();
         } else if (el.dataset.usearea !== undefined) {
           const i = +el.dataset.usearea;
           if (el.value !== '') { q.items[i].qty = Number(el.value); draw(); autosave(); }
@@ -220,11 +233,11 @@ export async function editorView({ params, query, go, setDirty }) {
           const s = activeServices.find(x => x.id === el.value);
           if (s) {
             const mt = measurementsTotal(q.rooms);
-            q.items.push({ id: uid(), serviceId: s.id, name: s.name, description: s.description || '', unit: s.unit || 'm2', qty: (s.unit || 'm2') === 'm2' && mt ? mt : (s.unit === 'vb' ? 1 : ''), unitPrice: Number(s.price) > 0 ? Number(s.price) : '' });
+            q.items.push({ id: uid(), serviceId: s.id, name: s.name, description: s.description || '', unit: s.unit || 'm2', qty: (s.unit || 'm2') === 'm2' && mt ? mt : (s.unit === 'vb' ? 1 : ''), unitPrice: Number(s.price) > 0 ? Number(s.price) : ((s.unit || 'm2') === 'm2' && Number(q.m2Price) > 0 ? Number(q.m2Price) : '') });
             const last = q.items[q.items.length - 1];
             ui.open = !(Number(last.qty) > 0) || !(Number(last.unitPrice) > 0) ? `i${q.items.length - 1}` : '';
             draw(); autosave();
-            if (!(Number(s.price) > 0)) toast(`"${s.name}" está sem preço. Informe o valor por ${UNITS[s.unit || 'm2'].short}.`, 'warn');
+            if (!(Number(last.unitPrice) > 0)) toast(`"${s.name}" está sem preço. Informe o valor por ${UNITS[s.unit || 'm2'].short}.`, 'warn');
           }
         }
       });
@@ -276,6 +289,7 @@ export async function editorView({ params, query, go, setDirty }) {
           draw(); toast('Paredes geradas');
         }
         else if (a === 'toggle') { ui.open = ui.open === b.dataset.key ? '' : b.dataset.key; draw(); return; }
+        else if (a === 'addStage') { q.items.push({ id: uid(), serviceId: '', name: '', description: '', unit: 'vb', qty: 1, unitPrice: '' }); ui.open = `i${q.items.length - 1}`; draw(); body.querySelector(`[data-item="${q.items.length - 1}"][data-f="name"]`)?.focus(); }
         else if (a === 'delItem') { q.items.splice(+b.dataset.item, 1); ui.open = ''; draw(); }
         else if (a === 'addExtra') { q.extras.push({ id: uid(), name: '', value: '' }); ui.open = `e${q.extras.length - 1}`; draw(); body.querySelector(`[data-extra="${q.extras.length - 1}"][data-f="name"]`)?.focus(); }
         else if (a === 'delExtra') { q.extras.splice(+b.dataset.extra, 1); ui.open = ''; draw(); }
@@ -338,6 +352,8 @@ function validateStep(step, q) {
   }
   if (step === 2) {
     if (!q.items.length && !q.extras.length) return 'Adicione pelo menos um serviço.';
+    const noName = q.items.findIndex(i => !String(i.name || '').trim());
+    if (noName >= 0) return 'Dê um nome para cada serviço ou etapa.';
     const bad = q.items.findIndex(i => !(Number(i.qty) > 0) || !(Number(i.unitPrice) > 0));
     if (bad >= 0) return `Confira "${q.items[bad].name}": informe a metragem e o valor.`;
     const be = q.extras.findIndex(x => !x.name || !(Number(x.value) > 0));
@@ -382,7 +398,14 @@ function stepMeasure(q) {
     <h3>Adicionar ambiente</h3>
     <div class="chips wrap">${[...ROOM_PRESETS, 'Outro'].map(n => `<button type="button" class="chip" data-act="addRoom" data-name="${n}">+ ${n}</button>`).join('')}</div>
   </div>
-  ${rooms.length ? `<div class="card card-gold"><div style="display:flex;justify-content:space-between;align-items:center"><span><b>Total medido</b><br><span class="muted small">${rooms.length} ambiente(s)</span></span><span class="bigvalue" data-out="mtotal"></span></div></div>` : ''}`;
+  ${rooms.length ? `<div class="card card-gold"><div style="display:flex;justify-content:space-between;align-items:center"><span><b>Total medido</b><br><span class="muted small">${rooms.length} ambiente(s)</span></span><span class="bigvalue" data-out="mtotal"></span></div></div>
+  <div class="card flat fgroup">
+    <h3>Valor por m²</h3>
+    <label class="field"><span class="flabel">Quanto cobra por m²</span><span class="finput has-suffix">${inp('data-k="m2Price" data-num inputmode="decimal" placeholder="Ex.: 50,00"', toInput(q.m2Price))}<i class="fx sfx">R$/m²</i></span></label>
+    <ul class="mval-list" style="list-style:none;margin:0;padding:0">${rooms.map((r, i) => `<li style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--line, rgba(0,0,0,.08))"><span data-out="rname-${i}">${esc(r.name || `Ambiente ${i + 1}`)}</span><b data-out="rval-${i}"></b></li>`).join('')}</ul>
+    <div data-out="mvalue" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"></div>
+    <p class="muted small" style="margin:0">É só uma conta rápida: mude as medidas ou o valor quando quiser. Os valores de cada serviço ficam no próximo passo.</p>
+  </div>` : ''}`;
 }
 
 function roomCard(r, i) {
@@ -450,14 +473,16 @@ function stepItems(q, { activeServices, ui }) {
       const open = ui.open === `i${i}`;
       const missing = !(Number(it.qty) > 0) || !(Number(it.unitPrice) > 0);
       return `<div class="qrow">
-        <span class="qn"><b>${esc(it.name || 'Serviço')}</b><small data-out="itemsub-${i}">${num(it.qty || 0)} ${esc(u.short)} × ${money(it.unitPrice || 0)}</small>${missing ? '<small style="color:#b03a28;font-weight:600">Falta metragem ou valor</small>' : ''}</span>
+        <span class="qn"><b>${esc(it.name || 'Serviço')}</b><small data-out="itemsub-${i}">${num(it.qty || 0)} ${esc(u.short)} × ${money(it.unitPrice || 0)}</small>${missing ? '<small style="color:#b03a28;font-weight:600">Falta quantidade ou valor</small>' : ''}</span>
         <span class="qv" data-out="item-${i}"></span>
         <button type="button" class="qe" data-act="toggle" data-key="i${i}" aria-expanded="${open}" aria-label="Editar ${esc(it.name)}">${icon(open ? 'check' : 'edit')}</button>
       </div>
       ${open ? `<div class="qedit">
+        <label class="field"><span class="flabel">Nome do serviço / etapa</span>${inp(`data-item="${i}" data-f="name" placeholder="Ex.: Pintura da área externa"`, it.name || '')}</label>
+        <label class="field"><span class="flabel">Como cobra</span><span class="finput select"><select data-item="${i}" data-f="unit">${Object.entries(UNITS).map(([k, x]) => `<option value="${k}" ${(it.unit || 'm2') === k ? 'selected' : ''}>${x.label}</option>`).join('')}</select></span></label>
         <label class="field"><span class="flabel">Descrição no PDF</span>${inp(`data-item="${i}" data-f="description"`, it.description || '')}</label>
         <div class="fgrid">
-          <label class="field"><span class="flabel">${it.unit === 'vb' ? 'Quantidade' : `Metragem (${u.short})`}</span><span class="finput has-suffix">${inp(`data-item="${i}" data-f="qty" data-num inputmode="decimal" placeholder="0,00"`, toInput(it.qty))}<i class="fx sfx">${u.short}</i></span></label>
+          <label class="field"><span class="flabel">${u.qtyLabel || (it.unit === 'vb' || it.unit === 'un' ? 'Quantidade' : `Metragem (${u.short})`)}</span><span class="finput has-suffix">${inp(`data-item="${i}" data-f="qty" data-num inputmode="decimal" placeholder="0,00"`, toInput(it.qty))}<i class="fx sfx">${u.short}</i></span></label>
           <label class="field"><span class="flabel">${u.priceLabel}</span><span class="finput has-prefix"><i class="fx">R$</i>${inp(`data-item="${i}" data-f="unitPrice" data-num inputmode="decimal" placeholder="0,00"`, toInput(it.unitPrice))}</span></label>
         </div>
         ${(it.unit || 'm2') === 'm2' && areaOpts.length ? `<label class="field"><span class="flabel">Usar metragem da medição</span><span class="finput select"><select data-usearea="${i}"><option value="">Escolher…</option>${areaOpts.map(o => `<option value="${o.v}">${esc(o.l)}</option>`).join('')}</select></span></label>` : ''}
@@ -479,12 +504,13 @@ function stepItems(q, { activeServices, ui }) {
     }),
   ];
   return `
-  <div class="note">Valor do serviço = <b>metragem × preço por m²</b>. Só <b>mão de obra</b>: os materiais ficam por conta do cliente. Toque no lápis para ajustar.</div>
+  <div class="note">Cada serviço é uma <b>etapa</b>: cobre por <b>m²</b>, por <b>diária</b>, por <b>unidade</b> (banco, mesa…) ou <b>valor fechado</b>. Só <b>mão de obra</b>: os materiais ficam por conta do cliente. Toque no lápis para ajustar.</div>
   <h3 style="margin:2px 0 -4px">Serviços e metragens</h3>
   ${rows.length ? `<div class="qrows">${rows.join('')}</div>` : '<div class="card flat muted small">Nenhum serviço ainda. Escolha abaixo.</div>'}
   <label class="addsvc" for="addSvc">${icon('plus')}<span>Adicionar serviço</span>
     <select id="addSvc" aria-label="Adicionar serviço da tabela"><option value="">Adicionar serviço</option>${activeServices.map(s => `<option value="${s.id}">${esc(s.name)}${Number(s.price) > 0 ? ` — ${money(s.price)}/${UNITS[s.unit || 'm2'].short}` : ' — sem preço'}${used.has(s.id) ? ' (já incluído)' : ''}</option>`).join('')}</select></label>
   <div class="btns">
+    <button type="button" class="btn secondary sm" data-act="addStage">${icon('plus')} Etapa / serviço livre</button>
     <button type="button" class="btn secondary sm" data-act="addExtra">${icon('plus')} Serviço extra</button>
     <a class="btn ghost sm" href="#/servicos">${icon('ruler')} Tabela de preços</a>
   </div>
@@ -553,6 +579,27 @@ function stepTerms(q) {
   </div>`;
 }
 
+// ======================= ETAPAS =======================
+function stagesCard(q) {
+  const steps = [...(q.items || []).map((it, i) => ({ it, i, kind: 'i', value: itemTotal(it), sub: `${num(it.qty || 0)} ${UNITS[it.unit || 'm2'].short} × ${money(it.unitPrice || 0)}` })),
+    ...(q.extras || []).map((it, i) => ({ it, i, kind: 'x', value: Number(it.value) || 0, sub: 'Extra' }))];
+  if (!steps.length) return '';
+  const p = quoteProgress(q);
+  const when = ts => (ts ? ` ${dateBR(new Date(ts - new Date(ts).getTimezoneOffset() * 60000).toISOString().slice(0, 10)).slice(0, 5)}` : '');
+  return `<div class="card">
+      <h3>Etapas do serviço</h3>
+      <p class="muted small" style="margin:0 0 8px">${p.done} de ${p.total} concluída(s) · Pago ${money(p.paid)} · <b>Falta ${money(p.remaining)}</b></p>
+      ${steps.map(({ it, i, kind, value, sub }) => `<div class="stage" style="padding:10px 0;border-top:1px solid var(--line, rgba(0,0,0,.08))">
+        <div style="display:flex;justify-content:space-between;gap:8px"><span><b>${esc(it.name || 'Etapa')}</b><br><small class="muted">${esc(sub)}</small></span><b class="num">${money(value)}</b></div>
+        <div class="chips wrap" style="margin-top:6px">
+          <button type="button" class="chip ${it.doneAt ? 'on' : ''}" data-a="stage" data-f="done" data-kind="${kind}" data-idx="${i}" aria-pressed="${!!it.doneAt}">${it.doneAt ? `✓ Concluída${when(it.doneAt)}` : 'Marcar concluída'}</button>
+          <button type="button" class="chip ${it.paidAt ? 'on' : ''}" data-a="stage" data-f="paid" data-kind="${kind}" data-idx="${i}" aria-pressed="${!!it.paidAt}">${it.paidAt ? `✓ Paga${when(it.paidAt)}` : 'Marcar paga'}</button>
+        </div>
+      </div>`).join('')}
+      <p class="muted small" style="margin:6px 0 0">Toque de novo para desmarcar.</p>
+    </div>`;
+}
+
 // ======================= DETALHE =======================
 export async function detailView({ params, go }) {
   const q = await get('quotes', params.id);
@@ -590,6 +637,8 @@ export async function detailView({ params, go }) {
       <div class="statusgrid">${QUOTE_STATUS.map(s => `<button class="chip ${q.status === s.key ? 'on' : ''}" data-status="${s.key}">${s.label}</button>`).join('')}</div>
       ${q.status === 'aprovado' ? (job ? `<a class="btn secondary block" style="margin-top:12px" href="#/obras/${job.id}">${icon('roller')} Ver obra criada</a>` : `<button class="btn primary block" style="margin-top:12px" data-a="job">${icon('roller')} Criar obra a partir deste orçamento</button>`) : ''}
     </div>
+
+    ${stagesCard(q)}
 
     <div class="paper" style="padding:14px 16px">
       <h3 style="color:var(--navy);margin-bottom:6px">Serviços</h3>
@@ -671,6 +720,15 @@ export async function detailView({ params, go }) {
         const b = e.target.closest('[data-a],[data-status]');
         if (!b || b.disabled) return;
         if (b.dataset.a === 'wa') { sendWa(); return; }
+        if (b.dataset.a === 'stage') {
+          const lst = b.dataset.kind === 'x' ? q.extras : q.items;
+          const it = lst[+b.dataset.idx]; if (!it) return;
+          const f = b.dataset.f === 'paid' ? 'paidAt' : 'doneAt';
+          it[f] = it[f] ? null : Date.now();
+          await save('quotes', q, `Orçamento nº ${pad(q.number)}: ${it.name || 'etapa'} ${f === 'paidAt' ? (it[f] ? 'paga' : 'desmarcada como paga') : (it[f] ? 'concluída' : 'reaberta')}`);
+          go(location.hash, { replace: true });
+          return;
+        }
         if (b.dataset.a === 'view') {
           pdfViewer(pdfFile, `<button class="btn wa sm" data-v="wa">${icon('wa')} Enviar</button>`, (wrap, close) => {
             wrap.querySelector('[data-v="wa"]').addEventListener('click', () => { close(); sendWa(); });

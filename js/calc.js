@@ -24,10 +24,16 @@ export function measurementsTotal(rooms) {
   return round2((rooms || []).reduce((t, r) => t + roomTotals(r).total, 0));
 }
 
+/** Valor estimado da medição: área total medida × valor por m². */
+export function measurementsValue(rooms, pricePerM2) {
+  return round2(measurementsTotal(rooms) * pos(pricePerM2));
+}
+
 export const UNITS = {
   'm2': { label: 'm²', short: 'm²', priceLabel: 'Valor por m²' },
   'm': { label: 'Metro linear', short: 'm', priceLabel: 'Valor por metro' },
   'un': { label: 'Unidade', short: 'un.', priceLabel: 'Valor por unidade' },
+  'dia': { label: 'Diária', short: 'dia(s)', priceLabel: 'Valor da diária', qtyLabel: 'Dias' },
   'vb': { label: 'Serviço fechado', short: 'serv.', priceLabel: 'Valor do serviço' },
 };
 
@@ -62,6 +68,31 @@ export function quoteTotals(q) {
   const installmentValue = round2(remaining / n);
 
   return { servicesTotal, extrasTotal, subtotal, totalArea, discount, final, entry, remaining, installments: n, installmentValue };
+}
+
+/**
+ * Andamento por etapas: cada serviço (e extra) é uma etapa que pode estar concluída e/ou paga.
+ * O valor pago segue o desconto do orçamento (proporcional), para "falta" bater com o valor final.
+ */
+function quoteSteps(q) {
+  const t = quoteTotals(q);
+  const factor = t.subtotal > 0 ? t.final / t.subtotal : 1;
+  const steps = [...(q.items || []).map(i => ({ value: itemTotal(i), doneAt: i.doneAt, paidAt: i.paidAt })),
+    ...(q.extras || []).map(x => ({ value: round2(pos(x.value)), doneAt: x.doneAt, paidAt: x.paidAt }))]
+    .map(s => ({ ...s, done: !!s.doneAt, paid: !!s.paidAt, charged: s.value * factor }));
+  return { t, steps };
+}
+
+/** Pagamentos das etapas marcadas como pagas: [{ amount, date: 'yyyy-mm-dd' }]. */
+export function quoteStagePayments(q) {
+  return quoteSteps(q).steps.filter(s => s.paid).map(s => ({ amount: round2(s.charged), date: localISO(s.paidAt) }));
+}
+const localISO = ts => { const d = new Date(ts); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+export function quoteProgress(q) {
+  const { t, steps } = quoteSteps(q);
+  const paid = round2(Math.min(t.final, steps.filter(s => s.paid).reduce((a, s) => a + s.charged, 0)));
+  return { total: steps.length, done: steps.filter(s => s.done).length, paidCount: steps.filter(s => s.paid).length, paid, remaining: round2(t.final - paid), final: t.final };
 }
 
 /**
@@ -117,6 +148,9 @@ export const QUOTE_STATUS = [
 ];
 export const quoteStatus = key => QUOTE_STATUS.find(s => s.key === key) || QUOTE_STATUS[0];
 
+/** Data em que o orçamento foi aprovado (ou a data do orçamento, se não houver). */
+export function quoteApprovedDate(q) { return q.approvedAt ? localISO(q.approvedAt) : (q.date || ''); }
+
 export function jobDate(job) { return job.startDate || (job.createdAt ? new Date(job.createdAt).toISOString().slice(0, 10) : ''); }
 
 export function receivedForJob(jobId, movements) {
@@ -137,18 +171,29 @@ const inPeriod = (iso, period) => {
 
 /**
  * Resumo financeiro. period: 'yyyy-mm' ou null (tudo).
- * - contracted: valor das obras contratadas (faturamento), pela data de início
+ * - contracted: obras contratadas (pela data de início) + orçamentos aprovados sem obra (pela aprovação)
+ * - openQuotes/openCount: orçamentos em aberto (rascunho/enviado) do período
  * - received: dinheiro que de fato entrou
  * - receivable: quanto ainda falta receber das obras contratadas (sempre geral)
  * - expenses: despesas
  * - result: recebido − despesas
  */
-export function financeSummary(jobs, movements, period = null) {
-  const contracted = round2(jobs.filter(j => CONTRACTED.has(j.status) && inPeriod(jobDate(j), period)).reduce((t, j) => t + pos(j.value), 0));
-  const received = round2(movements.filter(m => m.type === 'in' && inPeriod(m.date, period)).reduce((t, m) => t + pos(m.amount), 0));
+export function financeSummary(jobs, movements, period = null, quotes = []) {
+  const jobsValue = jobs.filter(j => CONTRACTED.has(j.status) && inPeriod(jobDate(j), period)).reduce((t, j) => t + pos(j.value), 0);
+  // Orçamento aprovado que ainda não virou obra também conta (pela data da aprovação). Com obra, conta só a obra.
+  const withJob = new Set(jobs.map(j => j.quoteId).filter(Boolean));
+  const approvedValue = quotes.filter(q => q.status === 'aprovado' && !withJob.has(q.id) && inPeriod(quoteApprovedDate(q), period)).reduce((t, q) => t + quoteTotals(q).final, 0);
+  const contracted = round2(jobsValue + approvedValue);
+  const open = quotes.filter(q => (q.status === 'rascunho' || q.status === 'enviado') && inPeriod(q.date, period));
+  const openQuotes = round2(open.reduce((t, q) => t + quoteTotals(q).final, 0));
+  const approvedNoJob = quotes.filter(q => q.status === 'aprovado' && !withJob.has(q.id));
+  // Etapas pagas de orçamento aprovado sem obra contam como recebido (na obra, vale o que for lançado nela).
+  const stageReceived = approvedNoJob.flatMap(quoteStagePayments).filter(p => inPeriod(p.date, period)).reduce((t, p) => t + p.amount, 0);
+  const received = round2(movements.filter(m => m.type === 'in' && inPeriod(m.date, period)).reduce((t, m) => t + pos(m.amount), 0) + stageReceived);
   const expenses = round2(movements.filter(m => m.type === 'out' && inPeriod(m.date, period)).reduce((t, m) => t + pos(m.amount), 0));
-  const receivable = round2(jobs.filter(j => CONTRACTED.has(j.status)).reduce((t, j) => t + jobBalance(j, movements).balance, 0));
-  return { contracted, received, expenses, receivable, result: round2(received - expenses) };
+  const receivable = round2(jobs.filter(j => CONTRACTED.has(j.status)).reduce((t, j) => t + jobBalance(j, movements).balance, 0)
+    + approvedNoJob.reduce((t, q) => t + quoteProgress(q).remaining, 0));
+  return { contracted, received, expenses, receivable, result: round2(received - expenses), openQuotes, openCount: open.length };
 }
 
 export function lastMonths(n, from = new Date()) {
@@ -161,8 +206,8 @@ export function lastMonths(n, from = new Date()) {
   return out;
 }
 
-export function monthlySeries(jobs, movements, months) {
-  return months.map(k => ({ key: k, ...financeSummary(jobs, movements, k) }));
+export function monthlySeries(jobs, movements, months, quotes = []) {
+  return months.map(k => ({ key: k, ...financeSummary(jobs, movements, k, quotes) }));
 }
 
 /** Indicadores para relatórios. */

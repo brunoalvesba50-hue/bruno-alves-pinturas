@@ -9,11 +9,11 @@ const METHODS = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito',
 const catLabel = k => [...IN_CATS, ...OUT_CATS].find(c => c[0] === k)?.[1] || k || '';
 
 export async function view({ query }) {
-  const { jobs, movements, clients } = await loadAll();
+  const { jobs, movements, clients, quotes } = await loadAll();
   const byId = Object.fromEntries(clients.map(c => [c.id, c]));
   const period = query.mes === 'todos' ? null : (query.mes || monthKey(today()));
   const mesQ = `mes=${period || 'todos'}`;
-  const sum = financeSummary(jobs, movements, period);
+  const sum = financeSummary(jobs, movements, period, quotes);
   const ver = query.ver || '';
   const pLabel = period ? (period === monthKey(today()) ? 'Este mês' : monthLabel(period, true)) : 'Todo o período';
   const monthOpts = lastMonths(12).reverse();
@@ -41,7 +41,7 @@ export async function view({ query }) {
       body = `<div class="card"><div class="row"><span>Total a receber (todas as obras)</span><span class="goldtxt"><b>${money(sum.receivable)}</b></span></div></div>
         <div class="list">${rec.length ? rec.map(x => `<a class="item" href="#/obras/${x.j.id}"><span class="main"><span class="t">${esc(byId[x.j.clientId]?.name || 'Cliente')}</span><span class="s">Obra ${money(x.value)} · recebido ${money(x.received)}</span></span><span class="r"><b class="num" style="color:#94600a">${money(x.balance)}</b><small class="muted">falta</small></span></a>`).join('') : empty('checkc', 'Nada a receber', 'Todas as obras contratadas estão pagas.')}</div>`;
     } else {
-      const series = monthlySeries(jobs, movements, lastMonths(12));
+      const series = monthlySeries(jobs, movements, lastMonths(12), quotes);
       const maxV = Math.max(1, ...series.flatMap(m => [m.contracted, m.received, m.expenses]));
       title = 'Relatório mensal';
       body = `<div class="card">

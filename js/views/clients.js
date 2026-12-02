@@ -1,5 +1,5 @@
 import { list, get, save, remove, loadAll } from '../store.js';
-import { quoteTotals, quoteStatus, jobStatus } from '../calc.js';
+import { quoteTotals, quoteProgress, quoteStatus, jobStatus } from '../calc.js';
 import { esc, money, dateBR, digits, normalize, formatPhone, isPhone, waNumber, today } from '../format.js';
 import { icon, onSubmit, field, textarea, empty, pill, formData, setError, clearErrors, confirmDialog, toast, openExternal } from '../ui.js';
 
@@ -183,7 +183,7 @@ export async function detailView({ params, go }) {
     </div>
 
     <div class="sec-title"><h2>Orçamentos (${cq.length})</h2><a href="#/orcamentos/novo?cliente=${c.id}">+ Novo</a></div>
-    <div class="list">${cq.length ? cq.map(q => { const st = quoteStatus(q.status); return `<a class="item" href="#/orcamentos/${q.id}"><span class="main"><span class="t">Orçamento nº ${String(q.number).padStart(4, '0')}</span><span class="s">${dateBR(q.date)}</span></span><span class="r"><b class="num">${money(quoteTotals(q).final)}</b>${pill(st.label, st.tone)}</span></a>`; }).join('') : `<div class="card flat muted small">Nenhum orçamento para este cliente.</div>`}</div>
+    <div class="list">${cq.length ? cq.map(q => { const st = quoteStatus(q.status); return `<a class="item" href="#/orcamentos/${q.id}"><span class="main"><span class="t">Orçamento nº ${String(q.number).padStart(4, '0')}</span><span class="s">${dateBR(q.date)}${(() => { const p = quoteProgress(q); return p.done || p.paidCount ? ` · ${p.done}/${p.total} etapas · falta ${money(p.remaining)}` : ''; })()}</span></span><span class="r"><b class="num">${money(quoteTotals(q).final)}</b>${pill(st.label, st.tone)}</span></a>`; }).join('') : `<div class="card flat muted small">Nenhum orçamento para este cliente.</div>`}</div>
 
     <div class="sec-title"><h2>Obras (${cj.length})</h2><a href="#/obras/nova?cliente=${c.id}">+ Nova</a></div>
     <div class="list">${cj.length ? cj.map(j => { const st = jobStatus(j.status); return `<a class="item" href="#/obras/${j.id}"><span class="main"><span class="t">${esc(j.services || 'Obra')}</span><span class="s">${esc(j.address || '')}${j.startDate ? ' · início ' + dateBR(j.startDate) : ''}</span></span><span class="r"><b class="num">${money(j.value)}</b>${pill(st.label, st.tone)}</span></a>`; }).join('') : `<div class="card flat muted small">Nenhuma obra para este cliente.</div>`}</div>

@@ -50,8 +50,8 @@ function areaChart(values) {
 export async function view() {
   const [s, data, hist] = await Promise.all([getSettings(), loadAll(), recentHistory(6)]);
   const { clients, quotes, jobs, movements } = data;
-  const all = financeSummary(jobs, movements, null);
-  const series = monthlySeries(jobs, movements, lastMonths(6));
+  const all = financeSummary(jobs, movements, null, quotes);
+  const series = monthlySeries(jobs, movements, lastMonths(6), quotes);
   const cur = series[series.length - 1], prev = series[series.length - 2];
   const mk = monthKey(today());
   const pk = series[series.length - 2].key;
@@ -105,7 +105,8 @@ export async function view() {
       <span class="fat-t"><span>Faturamento do Mês</span><b>${money(cur.contracted)}</b></span>
       ${fatChange === null ? '' : `<em class="trend ${fatChange < 0 ? 'down' : ''}">${icon('trend')}${fatChange >= 0 ? '+' : ''}${fatChange}%</em>`}
     </a>
-    <p class="muted small" style="margin:-4px 0 0">Valor das obras contratadas em ${monthLabel(cur.key, true)}. Recebido no mês: ${money(cur.received)}.</p>
+    <p class="muted small" style="margin:-4px 0 0">Orçamentos aprovados e obras de ${monthLabel(cur.key, true)}. Recebido no mês: ${money(cur.received)}.</p>
+    ${cur.openCount ? `<a class="card flat" href="#/orcamentos" style="display:flex;justify-content:space-between;align-items:center;gap:8px;text-decoration:none;color:inherit"><span><b>Em orçamentos</b><br><span class="muted small">${cur.openCount} aguardando aprovação · marque "Aprovado" para entrar no faturamento</span></span><b class="num">${money(cur.openQuotes)}</b></a>` : ''}
 
     <div class="sec-title"><h2>Acessos Rápidos</h2></div>
     <div class="quick">${quick.map(([href, ic, l]) => `<a href="${href}">${icon(ic)}<span>${l}</span></a>`).join('')}</div>

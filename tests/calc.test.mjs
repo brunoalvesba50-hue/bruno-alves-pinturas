@@ -1,7 +1,7 @@
 // Testes dos cálculos. Rodar: node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { surfaceArea, roomTotals, measurementsTotal, quoteTotals, cardOptions, financeSummary, reportStats, jobBalance, ratesConfigured } from '../js/calc.js';
+import { surfaceArea, roomTotals, measurementsTotal, measurementsValue, quoteProgress, quoteTotals, cardOptions, financeSummary, reportStats, jobBalance, ratesConfigured } from '../js/calc.js';
 import { parseNum, money, toInput, waNumber, isPhone, addDays } from '../js/format.js';
 import { fillTemplate, TEMPLATES } from '../js/messages.js';
 
@@ -138,4 +138,37 @@ test('mensagens: 15 modelos, nome preenchido e campos faltando entre colchetes',
   assert.match(out, /BRUNO ALVES PINTURAS\nQualidade em cada detalhe\.$/);
   const missing = fillTemplate('Oi {cliente}', {});
   assert.equal(missing, 'Oi [nome do cliente]');
+});
+
+test('valor da medição = área total × valor por m²', () => {
+  const rooms = [{ mode: 'manual', manualArea: 20, count: 1 }, { mode: 'manual', manualArea: 10.5, count: 2 }];
+  assert.equal(measurementsValue(rooms, 50), 2050);
+  assert.equal(measurementsValue(rooms, ''), 0);
+  assert.equal(measurementsValue([], 50), 0);
+});
+
+test('etapas: concluídas, pago e quanto falta (com desconto proporcional)', () => {
+  const q = { items: [{ unit: 'vb', qty: 1, unitPrice: 1000, doneAt: 1, paidAt: 1 }, { unit: 'dia', qty: 3, unitPrice: 200, doneAt: 1 }, { unit: 'un', qty: 2, unitPrice: 200 }], extras: [], discount: { type: 'percent', value: 10 } };
+  const p = quoteProgress(q);
+  assert.equal(p.total, 3); assert.equal(p.done, 2); assert.equal(p.paidCount, 1);
+  assert.equal(p.final, 1800); assert.equal(p.paid, 900); assert.equal(p.remaining, 900);
+});
+
+test('faturamento: orçamento aprovado sem obra conta; com obra conta só a obra', () => {
+  const quotes = [
+    { id: 'a', status: 'aprovado', approvedAt: Date.parse('2026-12-05T12:00:00Z'), date: '2026-12-01', items: [{ unit: 'vb', qty: 1, unitPrice: 1000 }], extras: [] },
+    { id: 'b', status: 'aprovado', approvedAt: Date.parse('2026-12-06T12:00:00Z'), date: '2026-12-01', items: [{ unit: 'vb', qty: 1, unitPrice: 500 }], extras: [] },
+    { id: 'c', status: 'enviado', date: '2026-12-07', items: [{ unit: 'vb', qty: 1, unitPrice: 300 }], extras: [] },
+    { id: 'd', status: 'rascunho', date: '2026-12-08', items: [{ unit: 'vb', qty: 1, unitPrice: 200 }], extras: [] },
+  ];
+  const jobs = [{ id: 'j', quoteId: 'b', status: 'aprovado', value: 500, startDate: '2026-12-10' }];
+  const s = financeSummary(jobs, [], '2026-12', quotes);
+  assert.equal(s.contracted, 1500);
+  assert.equal(s.openQuotes, 500); assert.equal(s.openCount, 2);
+  assert.equal(financeSummary(jobs, [], '2026-12').contracted, 500);
+  // etapa paga do orçamento aprovado sem obra entra em recebido; o resto fica a receber
+  quotes[0].items[0].paidAt = Date.parse('2026-12-09T12:00:00');
+  const s2 = financeSummary(jobs, [], '2026-12', quotes);
+  assert.equal(s2.received, 1000);
+  assert.equal(financeSummary([], [], '2026-12', [quotes[1]]).receivable, 500);
 });

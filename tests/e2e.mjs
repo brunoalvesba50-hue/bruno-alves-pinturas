@@ -142,6 +142,12 @@ try {
     const labels = await page.locator('.tape .tl').allTextContents();
     if (labels.slice(0, 4).join(',') !== 'Parede 1,Parede 2,Parede 3,Parede 4') throw new Error('Correção bagunçou a ordem: ' + labels);
     if ((await page.textContent('#sumVal')) !== '36,32 m²') throw new Error('Barra não mostra o total medido');
+    // valor por m²: mostra quanto fica a medição
+    await fill('[data-k="m2Price"]', '50');
+    const mv = await page.textContent('[data-out="mvalue"]');
+    if (!mv.includes('1.816,00')) throw new Error('Valor por m² não calculou: ' + mv);
+    if (!(await page.textContent('[data-out="rval-0"]')).includes('1.816,00')) throw new Error('Valor do ambiente errado');
+    await page.locator('[data-out="mvalue"]').scrollIntoViewIfNeeded();
     await shot(page, '04-medicao');
     await page.click('#next');
     await page.waitForSelector('#addSvc');
@@ -332,6 +338,45 @@ try {
     await page.click('.sheet [data-close]');
   });
 
+  await step('Orçamento por etapas (unidade e diária), aprovado sem obra, entra no faturamento', async () => {
+    await go('#/clientes');
+    await page.locator('#list .item').first().click();
+    await page.waitForSelector('.actions-row');
+    await page.locator('.actions-row a', { hasText: 'Orçamento' }).click();
+    await page.waitForSelector('#clientSel');
+    await page.click('#next'); await page.waitForSelector('text=Adicionar ambiente');
+    await page.click('#next'); await page.waitForSelector('#addSvc');
+    const stage = async (i, name, unit, qty, price) => {
+      await page.click('[data-act="addStage"]');
+      await fill(`[data-item="${i}"][data-f="name"]`, name);
+      await page.selectOption(`[data-item="${i}"][data-f="unit"]`, unit);
+      await page.waitForSelector(`[data-item="${i}"][data-f="qty"]`);
+      await fill(`[data-item="${i}"][data-f="qty"]`, qty);
+      await fill(`[data-item="${i}"][data-f="unitPrice"]`, price);
+    };
+    await stage(0, 'Pintura do banco', 'un', '2', '150');
+    await stage(1, 'Diárias de acabamento', 'dia', '3', '200');
+    await page.waitForTimeout(200);
+    if ((await page.textContent('#sumVal')) !== 'R$ 900,00') throw new Error('Total por etapas errado: ' + await page.textContent('#sumVal'));
+    await shot(page, '11a-etapas-orcamento');
+    await page.click('#next'); await page.waitForSelector('[data-k="discount.value"]');
+    await page.click('#next'); await page.waitForSelector('[data-k="duration"]');
+    await page.click('#next'); await page.waitForSelector('[data-a="download"]');
+    await page.click('[data-status="aprovado"]'); await page.waitForTimeout(400);
+    await page.click('[data-a="stage"][data-f="done"][data-kind="i"][data-idx="0"]'); await page.waitForTimeout(400);
+    await page.click('[data-a="stage"][data-f="paid"][data-kind="i"][data-idx="0"]'); await page.waitForTimeout(400);
+    const card = await page.textContent('.view-root');
+    if (!card.includes('1 de 2 concluída(s)') || !card.includes('Falta R$ 600,00')) throw new Error('Andamento das etapas errado');
+    await page.locator('text=Etapas do serviço').scrollIntoViewIfNeeded();
+    await shot(page, '11b-etapas-andamento');
+    await go('#/');
+    const fat = await page.textContent('.fat');
+    if (!fat.includes('R$ 1.905,10')) throw new Error('Faturamento não somou o orçamento aprovado: ' + fat);
+    await page.locator('.fat').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 220));
+    await shot(page, '11c-faturamento');
+  });
+
   await step('Relatório em PDF', async () => {
     await go('#/relatorios');
     await page.click('#pdf');
@@ -354,7 +399,7 @@ try {
     await page.waitForSelector('.modal [data-r="download"]');
     backupPath = await download(() => page.click('.modal [data-r="download"]'), 'backup.json');
     const data = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    if (data.clients.length !== 1 || data.quotes.length !== 1 || data.photos.length !== 1 || !data.photos[0].blob.startsWith('data:image')) throw new Error('Backup incompleto');
+    if (data.clients.length !== 1 || data.quotes.length !== 2 || data.photos.length !== 1 || !data.photos[0].blob.startsWith('data:image')) throw new Error('Backup incompleto');
   });
 
   await step('Dados continuam depois de recarregar a página', async () => {
@@ -408,7 +453,7 @@ try {
     await page.reload();
     await page.waitForSelector('.hero .lockup', { timeout: 5000 });
     await go('#/orcamentos');
-    if (await page.locator('#list .item').count() !== 1) throw new Error('Sem dados offline');
+    if (await page.locator('#list .item').count() !== 2) throw new Error('Sem dados offline');
     if (await page.locator('#offline').isHidden()) throw new Error('Aviso de offline não apareceu');
     await go(new URL(quoteUrl).hash);
     const p = await download(() => page.click('[data-a="download"]'), 'orcamento-offline.pdf');

@@ -8,8 +8,8 @@ export async function view() {
   const [data, s] = await Promise.all([loadAll(), getSettings()]);
   const st = reportStats(data);
   const months = lastMonths(12);
-  const series = monthlySeries(data.jobs, data.movements, months);
-  const total = financeSummary(data.jobs, data.movements, null);
+  const series = monthlySeries(data.jobs, data.movements, months, data.quotes);
+  const total = financeSummary(data.jobs, data.movements, null, data.quotes);
   const maxM = Math.max(1, ...series.map(m => m.contracted));
   const maxS = Math.max(1, ...st.topServices.map(x => x.count));
   const maxC = Math.max(1, ...st.topClients.map(x => x.value));
