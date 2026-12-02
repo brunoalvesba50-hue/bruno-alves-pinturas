@@ -322,6 +322,36 @@ try {
     await page.waitForSelector('.fin-hero');
   });
 
+  await step('Etapa marcada como paga no orçamento vai para Recebidos e sai do "a receber"', async () => {
+    await page.goto(quoteUrl);
+    await page.waitForSelector('[data-a="stage"][data-f="paid"]');
+    await page.locator('[data-a="stage"][data-f="paid"]').first().dblclick();
+    await page.waitForTimeout(600);
+    const n = await page.evaluate(() => new Promise(r => { const q = indexedDB.open('bruno-alves-pinturas'); q.onsuccess = () => { const g = q.result.transaction('movements').objectStore('movements').getAll(); g.onsuccess = () => r(g.result.filter(m => (m.description || '').startsWith('Etapa:')).length); }; }));
+    if (n !== 1) throw new Error('Etapa paga deveria criar 1 lançamento, criou ' + n);
+    await go('#/financeiro?ver=entradas&mes=todos');
+    await page.waitForSelector('#topTitle:has-text("Recebidos")');
+    const rec = await page.textContent('.view-root');
+    if (!rec.includes('Etapa: Pintura interna') || !rec.includes('Orçamento nº 0001')) throw new Error('Etapa paga não apareceu em Recebidos com a origem');
+    await go('#/financeiro?ver=receber&mes=todos');
+    await page.waitForSelector('.view-root');
+    const ar = await page.textContent('.view-root');
+    if (ar.includes('R$ 703,57') || !ar.includes('Falta receber')) throw new Error('A receber não diminuiu: ' + ar.slice(0, 200));
+    if (ar.includes('recebido R$')) throw new Error('Contas a receber ainda mistura o recebido');
+    await go('#/');
+    await page.locator('.kcard', { hasText: 'A receber' }).click();
+    await page.waitForSelector('.fin-hero');
+    // desmarca: o lançamento sai de Recebidos e o valor volta para "a receber"
+    await page.goto(quoteUrl);
+    await page.waitForSelector('[data-a="stage"][data-f="paid"]');
+    await page.locator('[data-a="stage"][data-f="paid"]').first().click();
+    await page.waitForSelector('.modal');
+    await page.click('.modal [data-r="1"]');
+    await page.waitForTimeout(400);
+    await go('#/financeiro?ver=receber&mes=todos');
+    if (!(await page.textContent('.view-root')).includes('R$ 703,57')) throw new Error('Desmarcar não devolveu o valor para a receber');
+  });
+
   await step('Mensagem pronta com nome do cliente, copiar e abrir WhatsApp', async () => {
     await page.goto(quoteUrl);
     await page.waitForSelector('a', { hasText: 'Mensagem' });

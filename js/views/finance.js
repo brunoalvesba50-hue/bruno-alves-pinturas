@@ -1,5 +1,5 @@
 import { list, get, save, remove, loadAll } from '../store.js';
-import { financeSummary, lastMonths, monthlySeries, jobBalance, CONTRACTED } from '../calc.js';
+import { financeSummary, lastMonths, monthlySeries, jobBalance, CONTRACTED, quoteTotals, quoteReceived } from '../calc.js';
 import { esc, money, dateBR, parseNum, toInput, today, monthLabel, monthKey } from '../format.js';
 import { icon, onSubmit, field, textarea, select, empty, formData, setError, clearErrors, confirmDialog, toast } from '../ui.js';
 
@@ -57,19 +57,34 @@ export async function view({ query }) {
         <div class="list">${mv.length ? mv.map(mvRow).join('') : empty('wallet', 'Nada neste período', type === 'in' ? 'Registre os pagamentos que você receber.' : 'Lance deslocamentos, ferramentas e outras despesas.')}</div>`;
     } else if (ver === 'receber') {
       const rec = jobs.filter(j => CONTRACTED.has(j.status)).map(j => ({ j, ...jobBalance(j, movements) })).filter(x => x.balance > 0).sort((a, b) => b.balance - a.balance);
+      const withJob = new Set(jobs.map(j => j.quoteId).filter(Boolean));
+      const recQ = quotes.filter(q => q.status === 'aprovado' && !withJob.has(q.id)).map(q => { const value = quoteTotals(q).final; return { q, value, balance: Math.max(0, value - quoteReceived(q, movements)) }; }).filter(x => x.balance > 0.009);
       title = 'Contas a receber';
       body = `<div class="card"><div class="row"><span>Total a receber (todas as obras)</span><span class="goldtxt"><b>${money(sum.receivable)}</b></span></div></div>
         <div class="list">${rec.length ? rec.map(x => {
           const q = quoteById[x.j.quoteId];
           return `<div class="item recv">
             <a class="main" href="#/obras/${x.j.id}" style="text-decoration:none;color:inherit"><span class="t">${esc(byId[x.j.clientId]?.name || 'Cliente')}</span>
-              <span class="s">Obra ${money(x.value)} · recebido ${money(x.received)}</span>
+              <span class="s">Valor da obra ${money(x.value)}</span>
               <span class="s origin">${icon('roller')}${esc(x.j.services || 'Obra')}${q ? ` · Orçamento nº ${String(q.number).padStart(4, '0')}` : ''}</span></a>
-            <span class="r"><b class="num" style="color:#94600a">${money(x.balance)}</b><small class="muted">falta</small>
+            <span class="r"><small class="muted">Falta receber</small><b class="num" style="color:#94600a">${money(x.balance)}</b>
               <a class="btn primary sm" href="#/financeiro/novo?tipo=in&obra=${x.j.id}">${icon('plus')} Pagamento</a></span>
           </div>`;
-        }).join('') : empty('checkc', 'Nada a receber', 'Todas as obras contratadas estão pagas.')}</div>
-        <p class="muted small" style="margin:0">Cada pagamento lançado aqui entra em Recebidos no Financeiro, com a obra e o orçamento de origem.</p>`;
+        }).join('') + recQ.map(x => `<div class="item recv">
+            <a class="main" href="#/orcamentos/${x.q.id}" style="text-decoration:none;color:inherit"><span class="t">${esc(byId[x.q.clientId]?.name || 'Cliente')}</span>
+              <span class="s">Valor do orçamento ${money(x.value)}</span>
+              <span class="s origin">${icon('doc')}Orçamento nº ${String(x.q.number).padStart(4, '0')} (aprovado, sem obra)</span></a>
+            <span class="r"><small class="muted">Falta receber</small><b class="num" style="color:#94600a">${money(x.balance)}</b>
+              <a class="btn primary sm" href="#/orcamentos/${x.q.id}">${icon('doc')} Abrir</a></span>
+          </div>`).join('') : (recQ.length ? recQ.map(x => `<div class="item recv">
+            <a class="main" href="#/orcamentos/${x.q.id}" style="text-decoration:none;color:inherit"><span class="t">${esc(byId[x.q.clientId]?.name || 'Cliente')}</span>
+              <span class="s">Valor do orçamento ${money(x.value)}</span>
+              <span class="s origin">${icon('doc')}Orçamento nº ${String(x.q.number).padStart(4, '0')} (aprovado, sem obra)</span></a>
+            <span class="r"><small class="muted">Falta receber</small><b class="num" style="color:#94600a">${money(x.balance)}</b>
+              <a class="btn primary sm" href="#/orcamentos/${x.q.id}">${icon('doc')} Abrir</a></span>
+          </div>`).join('') : empty('checkc', 'Nada a receber', 'Todas as obras e orçamentos aprovados estão pagos.'))}</div>
+        <p class="muted small" style="margin:0">Aqui aparece só o que falta receber. Quando o cliente paga, mesmo que só uma parte, o valor sai daqui e vai para Recebidos, com a obra e o orçamento de origem.</p>
+        <a class="btn secondary block" href="#/financeiro?ver=entradas&mes=todos">${icon('cash')} Ver Recebidos</a>`;
     } else {
       const series = monthlySeries(jobs, movements, lastMonths(12), quotes);
       const maxV = Math.max(1, ...series.flatMap(m => [m.contracted, m.received, m.expenses]));
@@ -221,6 +236,12 @@ export async function formView({ params, query, go, setDirty }) {
       root.querySelector('#del')?.addEventListener('click', async () => {
         if (!(await confirmDialog({ title: 'Excluir lançamento?', message: `${money(m.amount)} em ${dateBR(m.date)}. Essa ação não pode ser desfeita.`, confirmText: 'Excluir', danger: true }))) return;
         await remove('movements', m.id, `Lançamento excluído: ${money(m.amount)}`);
+        if (m.quoteId) {
+          const q = await get('quotes', m.quoteId);
+          let hit = false;
+          for (const it of [...(q?.items || []), ...(q?.extras || [])]) if (it.paidMovementId === m.id) { it.paidAt = null; it.paidMovementId = null; hit = true; }
+          if (hit) await save('quotes', q);
+        }
         setDirty(false);
         toast('Lançamento excluído');
         go('#/financeiro', { replace: true });

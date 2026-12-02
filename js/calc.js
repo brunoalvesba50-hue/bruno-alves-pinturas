@@ -89,6 +89,19 @@ export function quoteStagePayments(q) {
 }
 const localISO = ts => { const d = new Date(ts); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
+/** Valor cobrado de uma etapa (item 'i' ou extra 'x'), já com o desconto proporcional. */
+export function stageCharge(q, kind, idx) {
+  const { steps } = quoteSteps(q);
+  const n = (q.items || []).length;
+  const s = steps[kind === 'x' ? n + idx : idx];
+  return s ? round2(s.charged) : 0;
+}
+
+/** Recebido de um orçamento aprovado que ainda não virou obra (lançamentos ligados ao orçamento). */
+export function quoteReceived(q, movements) {
+  return round2(movements.filter(m => m.type === 'in' && m.quoteId === q.id && !m.jobId).reduce((t, m) => t + pos(m.amount), 0));
+}
+
 export function quoteProgress(q) {
   const { t, steps } = quoteSteps(q);
   const paid = round2(Math.min(t.final, steps.filter(s => s.paid).reduce((a, s) => a + s.charged, 0)));
@@ -187,12 +200,11 @@ export function financeSummary(jobs, movements, period = null, quotes = []) {
   const open = quotes.filter(q => (q.status === 'rascunho' || q.status === 'enviado') && inPeriod(q.date, period));
   const openQuotes = round2(open.reduce((t, q) => t + quoteTotals(q).final, 0));
   const approvedNoJob = quotes.filter(q => q.status === 'aprovado' && !withJob.has(q.id));
-  // Etapas pagas de orçamento aprovado sem obra contam como recebido (na obra, vale o que for lançado nela).
-  const stageReceived = approvedNoJob.flatMap(quoteStagePayments).filter(p => inPeriod(p.date, period)).reduce((t, p) => t + p.amount, 0);
-  const received = round2(movements.filter(m => m.type === 'in' && inPeriod(m.date, period)).reduce((t, m) => t + pos(m.amount), 0) + stageReceived);
+  // Recebido = só o que foi lançado em Recebidos (etapa marcada como paga também vira lançamento).
+  const received = round2(movements.filter(m => m.type === 'in' && inPeriod(m.date, period)).reduce((t, m) => t + pos(m.amount), 0));
   const expenses = round2(movements.filter(m => m.type === 'out' && inPeriod(m.date, period)).reduce((t, m) => t + pos(m.amount), 0));
   const receivable = round2(jobs.filter(j => CONTRACTED.has(j.status)).reduce((t, j) => t + jobBalance(j, movements).balance, 0)
-    + approvedNoJob.reduce((t, q) => t + quoteProgress(q).remaining, 0));
+    + approvedNoJob.reduce((t, q) => t + Math.max(0, quoteTotals(q).final - quoteReceived(q, movements)), 0));
   return { contracted, received, expenses, receivable, result: round2(received - expenses), openQuotes, openCount: open.length };
 }
 

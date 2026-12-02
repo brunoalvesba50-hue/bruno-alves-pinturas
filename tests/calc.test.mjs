@@ -166,9 +166,11 @@ test('faturamento: orçamento aprovado sem obra conta; com obra conta só a obra
   assert.equal(s.contracted, 1500);
   assert.equal(s.openQuotes, 500); assert.equal(s.openCount, 2);
   assert.equal(financeSummary(jobs, [], '2026-12').contracted, 500);
-  // etapa paga do orçamento aprovado sem obra entra em recebido; o resto fica a receber
-  quotes[0].items[0].paidAt = Date.parse('2026-12-09T12:00:00');
-  const s2 = financeSummary(jobs, [], '2026-12', quotes);
-  assert.equal(s2.received, 1000);
+  // pagamento (etapa paga) do orçamento aprovado sem obra: entra em recebido e sai do "a receber"
+  const mv = [{ type: 'in', quoteId: 'a', jobId: '', amount: 400, date: '2026-12-09' }];
+  const s2 = financeSummary(jobs, mv, '2026-12', quotes);
+  assert.equal(s2.received, 400);
+  assert.equal(s2.contracted, 1500); // faturamento continua completo
+  assert.equal(financeSummary([], mv, null, [quotes[0]]).receivable, 600);
   assert.equal(financeSummary([], [], '2026-12', [quotes[1]]).receivable, 500);
 });

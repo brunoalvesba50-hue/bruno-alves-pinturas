@@ -71,7 +71,7 @@ export async function view() {
     ['checkc', 'Aprovados', approved.length, sent.length ? `<em class="trend gold">${Math.round(approved.length / sent.length * 100)}%</em>` : '', '#/orcamentos?s=aprovado'],
     ['roller', 'Obras ativas', jobs.filter(j => ['aprovado', 'agendado', 'andamento'].includes(j.status)).length, '', '#/obras?g=ativas'],
     ['checkc ok', 'Concluídas', jobs.filter(j => FINISHED.has(j.status)).length, '', '#/obras?g=concluidas'],
-    ['coins', 'A receber', money(all.receivable), '', '#/financeiro?ver=receber'],
+    ['coins', 'A receber', money(all.receivable), '', '#/financeiro'],
   ];
   const quick = [
     ['#/clientes/novo', 'userplus', 'Novo Cliente'],
@@ -105,7 +105,7 @@ export async function view() {
       <span class="fat-t"><span>Faturamento do Mês</span><b>${money(cur.contracted)}</b></span>
       ${fatChange === null ? '' : `<em class="trend ${fatChange < 0 ? 'down' : ''}">${icon('trend')}${fatChange >= 0 ? '+' : ''}${fatChange}%</em>`}
     </a>
-    <p class="muted small" style="margin:-4px 0 0">Orçamentos aprovados e obras de ${monthLabel(cur.key, true)}. Recebido no mês: ${money(cur.received)}.</p>
+    <p class="muted small" style="margin:-4px 0 0">Orçamentos aprovados e obras de ${monthLabel(cur.key, true)} (valor total contratado).</p>
     ${cur.openCount ? `<a class="card flat" href="#/orcamentos" style="display:flex;justify-content:space-between;align-items:center;gap:8px;text-decoration:none;color:inherit"><span><b>Em orçamentos</b><br><span class="muted small">${cur.openCount} aguardando aprovação · marque "Aprovado" para entrar no faturamento</span></span><b class="num">${money(cur.openQuotes)}</b></a>` : ''}
 
     <div class="sec-title"><h2>Acessos Rápidos</h2></div>

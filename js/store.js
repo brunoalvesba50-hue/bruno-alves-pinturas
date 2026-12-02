@@ -1,6 +1,7 @@
 // Regras de dados: configurações, cadastros, histórico e backup.
 import { db, STORES } from './db.js';
 import { uid, today } from './format.js';
+import { stageCharge } from './calc.js';
 
 export const DEFAULT_CHECKLIST = [
   'Visita e medição',
@@ -79,8 +80,50 @@ export async function init() {
     await db.put('meta', { id: 'seeded', at: now });
     await db.put('meta', { ...DEFAULT_SETTINGS });
   }
+  if (!(await db.get('meta', 'migr-stage-mv'))) {
+    await migrateStagePayments();
+    await db.put('meta', { id: 'migr-stage-mv', at: Date.now() });
+  }
   settingsCache = null;
   return getSettings();
+}
+
+const isoOf = ts => { const d = new Date(ts); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+/**
+ * Cria o lançamento em Recebidos de uma etapa paga do orçamento.
+ * kind: 'i' (serviço) ou 'x' (extra); idx: posição. Liga à obra, se existir.
+ */
+export async function createStageMovement(q, kind, idx, job, paidAt = Date.now()) {
+  const it = (kind === 'x' ? q.extras : q.items)[idx];
+  const now = Date.now();
+  const mv = {
+    id: uid(), type: 'in', category: 'parcela', amount: stageCharge(q, kind, idx), date: isoOf(paidAt),
+    jobId: job?.id || '', quoteId: q.id, clientId: q.clientId, description: `Etapa: ${it?.name || 'serviço'}`,
+    method: '', stageRef: `${kind}:${it?.id || idx}`, createdAt: now, updatedAt: now,
+  };
+  await db.put('movements', mv);
+  return mv;
+}
+
+/** Etapas marcadas como pagas antes desta versão viram lançamentos em Recebidos (uma vez só). */
+async function migrateStagePayments() {
+  const [quotes, jobs] = await Promise.all([db.all('quotes'), db.all('jobs')]);
+  for (const q of quotes) {
+    let changed = false;
+    const job = jobs.find(j => j.quoteId === q.id);
+    for (const [kind, list] of [['i', q.items || []], ['x', q.extras || []]]) {
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        if (it.paidAt && !it.paidMovementId) {
+          const mv = await createStageMovement(q, kind, i, job, it.paidAt);
+          it.paidMovementId = mv.id;
+          changed = true;
+        }
+      }
+    }
+    if (changed) await db.put('quotes', q);
+  }
 }
 
 // ---------- histórico ----------

@@ -1,4 +1,4 @@
-import { list, get, save, remove, getSettings, nextQuoteNumber, newQuote, loadAll, log, newJob } from '../store.js';
+import { list, get, save, remove, getSettings, nextQuoteNumber, newQuote, loadAll, log, newJob, createStageMovement } from '../store.js';
 import { quoteTotals, quoteProgress, roomTotals, measurementsTotal, measurementsValue, surfaceArea, itemTotal, cardOptions, jobBalance, UNITS, QUOTE_STATUS, quoteStatus } from '../calc.js';
 import { esc, money, num, area, parseNum, toInput, dateBR, addDays, uid, normalize, today, waNumber } from '../format.js';
 import { icon, empty, pill, confirmDialog, toast, downloadBlob, openExternal, shareNow, canShareFiles, copyText, pdfViewer } from '../ui.js';
@@ -716,16 +716,38 @@ export async function detailView({ params, go }) {
         await markSent();
       };
 
+      let stageBusy = false; // evita lançar a mesma etapa duas vezes com toque duplo
       root.addEventListener('click', async e => {
         const b = e.target.closest('[data-a],[data-status]');
         if (!b || b.disabled) return;
         if (b.dataset.a === 'wa') { sendWa(); return; }
         if (b.dataset.a === 'stage') {
+          if (stageBusy) return;
+          stageBusy = true;
+          setTimeout(() => { stageBusy = false; }, 1500);
           const lst = b.dataset.kind === 'x' ? q.extras : q.items;
           const it = lst[+b.dataset.idx]; if (!it) return;
           const f = b.dataset.f === 'paid' ? 'paidAt' : 'doneAt';
+          if (f === 'paidAt') {
+            const idx = +b.dataset.idx;
+            if (!it.paidAt) {
+              // etapa paga vira lançamento em Recebidos, com cliente, orçamento e obra
+              const mv = await createStageMovement(q, b.dataset.kind, idx, job);
+              it.paidAt = Date.now(); it.paidMovementId = mv.id;
+              await save('quotes', q, `Recebido ${money(mv.amount)} · ${client?.name || ''} (etapa ${it.name || ''}, orçamento nº ${pad(q.number)})`);
+              toast(`${money(mv.amount)} lançado em Recebidos`);
+            } else {
+              const ok = await confirmDialog({ title: 'Desmarcar pagamento?', message: `O valor desta etapa sai de Recebidos e volta para "a receber".`, confirmText: 'Desmarcar', danger: true });
+              if (!ok) return;
+              if (it.paidMovementId) await remove('movements', it.paidMovementId);
+              it.paidAt = null; it.paidMovementId = null;
+              await save('quotes', q, `Orçamento nº ${pad(q.number)}: ${it.name || 'etapa'} desmarcada como paga`);
+            }
+            go(location.hash, { replace: true });
+            return;
+          }
           it[f] = it[f] ? null : Date.now();
-          await save('quotes', q, `Orçamento nº ${pad(q.number)}: ${it.name || 'etapa'} ${f === 'paidAt' ? (it[f] ? 'paga' : 'desmarcada como paga') : (it[f] ? 'concluída' : 'reaberta')}`);
+          await save('quotes', q, `Orçamento nº ${pad(q.number)}: ${it.name || 'etapa'} ${it[f] ? 'concluída' : 'reaberta'}`);
           go(location.hash, { replace: true });
           return;
         }
@@ -760,6 +782,7 @@ export async function detailView({ params, go }) {
             notes: q.notes || '',
           });
           const rec = await save('jobs', j, `Obra criada: ${client?.name || ''}`);
+          for (const m of (await list('movements')).filter(m => m.quoteId === q.id && !m.jobId)) await save('movements', { ...m, jobId: rec.id });
           toast('Obra criada');
           go(`#/obras/${rec.id}`);
         } else if (a === 'dup') {
