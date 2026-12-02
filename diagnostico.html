@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnóstico · Bruno Alves Pinturas</title>
+<style>
+  body{margin:0;padding:16px;font:15px/1.5 system-ui,sans-serif;background:#fff;color:#111}
+  h1{font-size:20px;margin:0 0 8px} h2{font-size:16px;margin:18px 0 6px}
+  pre{white-space:pre-wrap;word-break:break-word;background:#f3f4f6;border-radius:10px;padding:10px;font-size:12.5px}
+  button,a.b{display:block;width:100%;margin:8px 0;padding:14px;border-radius:12px;border:0;font-size:16px;font-weight:600;text-align:center;text-decoration:none}
+  .p{background:#0b1b33;color:#fff} .s{background:#e5e7eb;color:#111} .d{background:#fee2e2;color:#991b1b}
+  .ok{color:#15803d} .bad{color:#b91c1c}
+</style>
+</head>
+<body>
+<h1>Diagnóstico do app</h1>
+<p>Tire um print desta tela (ou toque em <b>Copiar relatório</b>) e mande para o suporte.</p>
+<pre id="out">Verificando…</pre>
+<button class="p" id="copy">Copiar relatório</button>
+<button class="d" id="repair">Reparar (limpar cache e abrir o app)</button>
+<a class="b s" href="./">Abrir o app</a>
+<p style="font-size:13px;color:#555">Reparar não apaga clientes, orçamentos, obras nem fotos.</p>
+<script>
+(async function () {
+  var L = [];
+  function line(k, v) { L.push(k + ': ' + v); document.getElementById('out').textContent = L.join('\n'); }
+  line('Data', new Date().toLocaleString('pt-BR'));
+  line('Navegador', navigator.userAgent);
+  line('Tela', screen.width + 'x' + screen.height + ' · janela ' + innerWidth + 'x' + innerHeight + ' · densidade ' + devicePixelRatio);
+  line('Modo app instalado', matchMedia('(display-mode: standalone)').matches ? 'sim' : 'não');
+  line('Internet', navigator.onLine ? 'sim' : 'não');
+  try {
+    var sw = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    line('Cache offline', sw ? ('ativo=' + !!sw.active + ' esperando=' + !!sw.waiting + ' instalando=' + !!sw.installing) : 'nenhum');
+  } catch (e) { line('Cache offline', 'erro ' + e.message); }
+  try { line('Versões no cache', (await caches.keys()).join(', ') || 'nenhuma'); } catch (e) { line('Versões no cache', 'erro ' + e.message); }
+  try {
+    var r = await fetch('sw.js', { cache: 'no-store' }); var t = await r.text();
+    line('Versão publicada', (t.match(/VERSION = '([^']+)'/) || [])[1] || '?');
+  } catch (e) { line('Versão publicada', 'sem internet'); }
+  try {
+    var db = await new Promise(function (ok, no) { var q = indexedDB.open('bruno-alves-pinturas'); q.onsuccess = function () { ok(q.result); }; q.onerror = function () { no(q.error); }; q.onblocked = function () { no(new Error('banco bloqueado')); }; setTimeout(function () { no(new Error('banco não respondeu')); }, 5000); });
+    var parts = [];
+    for (var i = 0; i < db.objectStoreNames.length; i++) {
+      var n = db.objectStoreNames[i];
+      parts.push(n + '=' + await new Promise(function (ok) { var g = db.transaction(n).objectStore(n).count(); g.onsuccess = function () { ok(g.result); }; g.onerror = function () { ok('?'); }; }));
+    }
+    line('Dados salvos', parts.join(' · ') + ' (v' + db.version + ')'); db.close();
+  } catch (e) { line('Dados salvos', 'ERRO: ' + e.message); }
+  try {
+    var errs = JSON.parse(localStorage.getItem('bap-erros') || '[]');
+    line('Erros recentes', errs.length ? '\n' + errs.map(function (x) { return '- ' + x.t.slice(5, 16).replace('T', ' ') + ' ' + x.u + ' ' + x.m; }).join('\n') : 'nenhum');
+  } catch (e) { line('Erros recentes', '?'); }
+  document.getElementById('copy').onclick = async function () {
+    try { await navigator.clipboard.writeText(L.join('\n')); this.textContent = 'Copiado! Cole na conversa'; }
+    catch (e) { this.textContent = 'Não deu para copiar: tire um print'; }
+  };
+  document.getElementById('repair').onclick = async function () {
+    this.disabled = true; this.textContent = 'Reparando…';
+    try { (await caches.keys()).forEach(function (k) { caches.delete(k); }); } catch (e) {}
+    try { (await navigator.serviceWorker.getRegistrations()).forEach(function (r) { r.unregister(); }); } catch (e) {}
+    setTimeout(function () { location.href = './?r=' + Date.now(); }, 800);
+  };
+})();
+</script>
+</body>
+</html>
