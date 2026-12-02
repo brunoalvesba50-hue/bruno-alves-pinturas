@@ -71,7 +71,7 @@ export async function view() {
     ['checkc', 'Aprovados', approved.length, sent.length ? `<em class="trend gold">${Math.round(approved.length / sent.length * 100)}%</em>` : '', '#/orcamentos?s=aprovado'],
     ['roller', 'Obras ativas', jobs.filter(j => ['aprovado', 'agendado', 'andamento'].includes(j.status)).length, '', '#/obras?g=ativas'],
     ['checkc ok', 'Concluídas', jobs.filter(j => FINISHED.has(j.status)).length, '', '#/obras?g=concluidas'],
-    ['coins', 'A receber', money(all.receivable), '', '#/financeiro'],
+    ['chart', 'Faturamento do mês', money(cur.contracted), '', '#/financeiro'],
   ];
   const quick = [
     ['#/clientes/novo', 'userplus', 'Novo Cliente'],
@@ -83,7 +83,6 @@ export async function view() {
     ['#/portfolio', 'image', 'Portfólio'],
     ['#/relatorios', 'chart', 'Relatórios'],
   ];
-  const fatChange = change(cur.contracted, prev.contracted);
 
   const html = `
   <section class="hero">
@@ -99,13 +98,12 @@ export async function view() {
 
     <div class="kgrid">${kpis.map(([ic, l, v, extra, href]) => `<a class="kcard" href="${href}"><span class="kic ${ic.includes('ok') ? 'ok' : ''}">${icon(ic.split(' ')[0])}</span><span class="kt"><span>${l}</span><b class="${typeof v === 'string' ? 'money' : ''}">${v}</b></span>${extra}</a>`).join('')}</div>
 
-    <a class="fat" href="#/financeiro">
-      ${areaChart(series.map(m => m.contracted))}
-      <span class="fat-ic">${icon('chart')}</span>
-      <span class="fat-t"><span>Faturamento do Mês</span><b>${money(cur.contracted)}</b></span>
-      ${fatChange === null ? '' : `<em class="trend ${fatChange < 0 ? 'down' : ''}">${icon('trend')}${fatChange >= 0 ? '+' : ''}${fatChange}%</em>`}
+    <a class="fat" href="#/financeiro" aria-label="A receber: ${money(all.receivable)}. Abrir o financeiro">
+      <span class="fat-ic">${icon('coins')}</span>
+      <span class="fat-t"><span>A receber</span><b>${money(all.receivable)}</b></span>
+      <span class="fat-go">${icon('chev')}</span>
     </a>
-    <p class="muted small" style="margin:-4px 0 0">Orçamentos aprovados e obras de ${monthLabel(cur.key, true)} (valor total contratado).</p>
+    <p class="muted small" style="margin:-4px 0 0">Total que falta receber das obras e orçamentos aprovados. Toque para abrir o financeiro.</p>
     ${cur.openCount ? `<a class="card flat" href="#/orcamentos" style="display:flex;justify-content:space-between;align-items:center;gap:8px;text-decoration:none;color:inherit"><span><b>Em orçamentos</b><br><span class="muted small">${cur.openCount} aguardando aprovação · marque "Aprovado" para entrar no faturamento</span></span><b class="num">${money(cur.openQuotes)}</b></a>` : ''}
 
     <div class="sec-title"><h2>Acessos Rápidos</h2></div>

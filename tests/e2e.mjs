@@ -339,7 +339,8 @@ try {
     if (ar.includes('R$ 703,57') || !ar.includes('Falta receber')) throw new Error('A receber não diminuiu: ' + ar.slice(0, 200));
     if (ar.includes('recebido R$')) throw new Error('Contas a receber ainda mistura o recebido');
     await go('#/');
-    await page.locator('.kcard', { hasText: 'A receber' }).click();
+    if (!(await page.textContent('.fat')).includes('A receber')) throw new Error('Início deveria mostrar o total a receber');
+    await page.click('.fat');
     await page.waitForSelector('.fin-hero');
     // desmarca: o lançamento sai de Recebidos e o valor volta para "a receber"
     await page.goto(quoteUrl);
@@ -390,7 +391,8 @@ try {
     await go('#/');
     const t = await page.textContent('.kgrid');
     if (!t.includes('Clientes1')) throw new Error('Contagem de clientes errada: ' + t);
-    if (!(await page.textContent('.fat')).includes('R$ 1.005,10')) throw new Error('Faturamento do mês errado');
+    if (!t.includes('Faturamento do mêsR$ 1.005,10')) throw new Error('Faturamento do mês errado: ' + t);
+    console.log('    a receber no cartão grande:', (await page.textContent('.fat')).trim().replace(/\s+/g, ' '));
     await shot(page, '11-inicio-com-dados');
     await page.click('#bell');
     await page.waitForSelector('.sheet .sheet-item');
@@ -429,8 +431,15 @@ try {
     await page.locator('text=Etapas do serviço').scrollIntoViewIfNeeded();
     await shot(page, '11b-etapas-andamento');
     await go('#/');
-    const fat = await page.textContent('.fat');
-    if (!fat.includes('R$ 1.905,10')) throw new Error('Faturamento não somou o orçamento aprovado: ' + fat);
+    const fat = await page.textContent('.kgrid');
+    if (!fat.includes('Faturamento do mêsR$ 1.905,10')) throw new Error('Faturamento não somou o orçamento aprovado: ' + fat);
+    // cartão grande: total a receber = obra (saldo) + orçamento aprovado (falta R$ 600)
+    const big = (await page.textContent('.fat')).replace(/\s+/g, ' ');
+    if (!big.includes('A receber')) throw new Error('Cartão grande não mostra A receber: ' + big);
+    console.log('    cartão grande:', big.trim());
+    await page.click('.fat'); await page.waitForSelector('.ftile');
+    if (!(await page.evaluate(() => location.hash)).startsWith('#/financeiro')) throw new Error('Cartão não abriu o financeiro');
+    await go('#/');
     await page.locator('.fat').scrollIntoViewIfNeeded();
     await page.evaluate(() => window.scrollBy(0, 220));
     await shot(page, '11c-faturamento');
